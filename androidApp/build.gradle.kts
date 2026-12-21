@@ -63,6 +63,7 @@ dependencies {
     // Per chiedere i permessi: l'Activity Result API vuole una versione recente di Fragment.
     implementation(libs.androidx.fragment)
     implementation(libs.androidx.lifecycle.process)
+    implementation(libs.lifecycle.runtime.compose)
     implementation(libs.play.services.wearable)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.androidx.core)

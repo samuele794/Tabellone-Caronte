@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.keepScreenOn
@@ -965,6 +966,10 @@ private fun Map<StationSource, Duration>.inSeconds(): Map<StationSource, Int> =
  */
 @Composable
 fun LiveBoard(state: LiveBoardState, now: LocalDateTime, charging: Boolean? = null) {
+    // Navigation 3 crea le NavEntry solo quando cambia il back stack: la lambda del tabellone
+    // deve leggere ora e ricarica da uno State, o resterebbe ferma ai valori di quando si è aperta.
+    val currentNow by rememberUpdatedState(now)
+    val currentCharging by rememberUpdatedState(charging)
     LaunchedEffect(Unit) { state.restoreSettings() }
     LaunchedEffect(state) { state.duckSoundsDuringAnnouncements() }
     LaunchedEffect(state) { state.blinkAnnouncedRows() }
@@ -1016,8 +1021,8 @@ fun LiveBoard(state: LiveBoardState, now: LocalDateTime, charging: Boolean? = nu
                 BoardRoute -> NavEntry(route) {
                     BoardScreen(
                         state,
-                        now,
-                        charging,
+                        currentNow,
+                        currentCharging,
                         onSettingsClick = { backStack.open(SettingsPage.Main) },
                         onMapClick = { backStack.open(MapRoute) },
                     )
@@ -1285,8 +1290,10 @@ private fun secondsToRefresh(target: TimeSource.Monotonic.ValueTimeMark?): Long?
 }
 
 /**
- * Ora locale aggiornata a ogni cambio di minuto (il tabellone mostra solo HH:MM). Si ferma mentre
- * l'app non è visibile e al ritorno si rimette subito all'ora giusta.
+ * Ora locale al minuto (il tabellone mostra solo HH:MM), per desktop e web, dove il sistema non
+ * avvisa dei cambi d'ora: la si rilegge ogni secondo, così segue anche le correzioni dell'orologio
+ * e il risveglio dallo stop. Lo stato cambia, e il tabellone si ridisegna, solo al cambio di minuto.
+ * Si ferma mentre l'app non è visibile. Su Android l'ora la dà il sistema (rememberSystemTime).
  */
 @Composable
 fun rememberNow(): LocalDateTime {
@@ -1294,9 +1301,8 @@ fun rememberNow(): LocalDateTime {
     val now by produceState(localNow().truncatedToMinute(), lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val t = localNow()
-                value = t.truncatedToMinute()
-                delay(60_000L - (t.second * 1_000L + t.nanosecond / 1_000_000))
+                value = localNow().truncatedToMinute()
+                delay(1.seconds)
             }
         }
     }

@@ -23,7 +23,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.takaotech.departureboard.AppTheme
 import com.takaotech.departureboard.intro.IntroHost
 import com.takaotech.departureboard.live.LiveBoard
-import com.takaotech.departureboard.live.rememberNow
 import com.takaotech.departureboard.sleep.SleepNotifications
 import com.takaotech.departureboard.sleep.SleepPermissionStep
 import com.takaotech.departureboard.sleep.SleepPermissionsReader
@@ -67,7 +66,7 @@ class MainActivity : ComponentActivity() {
                     // Quello dell'Activity si ferma a ogni rotazione, e l'intro finirebbe lì.
                     lifecycle = ProcessLifecycleOwner.get().lifecycle,
                 ) {
-                    LiveBoard(board.state, now = rememberNow(), charging = rememberIsCharging())
+                    LiveBoard(board.state, now = rememberSystemTime(), charging = rememberIsCharging())
                 }
             }
         }

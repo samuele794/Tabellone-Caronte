@@ -1,7 +1,10 @@
 package com.takaotech.departureboard.wear.ui
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -16,9 +19,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.concurrent.futures.await
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.ambient.AmbientLifecycleObserver
@@ -129,13 +134,29 @@ class TrainActivity : ComponentActivity() {
                     }
                 }
             }
-            // L'orologio del monitor; in ambient lo fa avanzare onUpdateAmbient.
-            LaunchedEffect(ambient) {
-                if (ambient) return@LaunchedEffect
-                while (true) {
-                    now = System.currentTimeMillis()
-                    delay(MINUTE_MILLIS - now % MINUTE_MILLIS)
+            // L'orologio del monitor segue quello di sistema: lo aggiornano i broadcast di ogni
+            // minuto e dei cambi di ora o fuso; in ambient lo fa avanzare onUpdateAmbient.
+            LifecycleStartEffect(Unit) {
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) {
+                        now = System.currentTimeMillis()
+                    }
                 }
+                val filter = IntentFilter().apply {
+                    addAction(Intent.ACTION_TIME_TICK)
+                    addAction(Intent.ACTION_TIME_CHANGED)
+                    addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                }
+                // I broadcast di sistema arrivano anche a un receiver non esportato.
+                ContextCompat.registerReceiver(
+                    this@TrainActivity,
+                    receiver,
+                    filter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+                // Il minuto può essere cambiato mentre l'app non era visibile.
+                now = System.currentTimeMillis()
+                onStopOrDispose { unregisterReceiver(receiver) }
             }
             MaterialTheme {
                 // L'ora la dà l'orologio del monitor, non serve quella di sistema in alto.
@@ -181,8 +202,6 @@ class TrainActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val MINUTE_MILLIS = 60_000L
-
         /** Permessi già chiesti, per non richiederli a ogni apertura. */
         const val PERMISSIONS = "permissions"
 
