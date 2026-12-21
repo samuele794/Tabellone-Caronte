@@ -9,6 +9,7 @@ import com.takaotech.departureboard.cache.ioDispatcher
 import com.takaotech.departureboard.cache.jsonDataStore
 import com.takaotech.departureboard.debuglog.DebugLog
 import com.takaotech.departureboard.rfi.Station
+import com.takaotech.departureboard.sleep.SleepSettings
 import com.takaotech.departureboard.watch.WatchPlan
 import com.takaotech.departureboard.watch.WatchSelection
 import kotlinx.coroutines.CoroutineScope
@@ -74,6 +75,8 @@ data class BoardSettings(
     val watch: WatchSelection? = null,
     /** Treni seguiti sullo smartwatch, in ordine di osservazione ([WatchPlan]). */
     val watchTrains: List<WatchSelection> = emptyList(),
+    /** Sveglia in avvicinamento alle stazioni del viaggio. */
+    val sleep: SleepSettings = SleepSettings(),
 ) {
     /** I treni seguiti, anche da un file di prima che ne aveva uno solo. */
     val followedTrains: List<WatchSelection> get() = watchTrains.ifEmpty { listOfNotNull(watch) }

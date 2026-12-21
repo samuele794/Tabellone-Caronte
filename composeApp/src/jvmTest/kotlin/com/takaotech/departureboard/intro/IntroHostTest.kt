@@ -125,6 +125,37 @@ class IntroHostTest {
     }
 
     @Test
+    fun `saltata da fuori prima di partire non parte`() {
+        session.skip()
+        advance(100)
+        assertEquals(1, finished)
+        assertFalse(state.introPlaying)
+        assertEquals(0L, session.clock.longValue)
+    }
+
+    @Test
+    fun `saltata da fuori mentre e' in corso sfuma e finisce`() {
+        advance(1_000)
+        assertTrue(state.introPlaying)
+        session.skip()
+        advance(IntroTimeline.SKIP_FADE + 100)
+        assertEquals(1, finished)
+        assertFalse(state.introPlaying)
+    }
+
+    @Test
+    fun `saltata da fuori mentre e' fuori composizione non riprende`() {
+        advance(1_000)
+        shown = false
+        advance(100)
+        session.skip()
+        shown = true
+        advance(IntroTimeline.SKIP_FADE + 100)
+        assertEquals(1, finished)
+        assertFalse(state.introPlaying)
+    }
+
+    @Test
     fun `spenta nelle impostazioni non parte`() {
         state.intro = false
         advance(100)

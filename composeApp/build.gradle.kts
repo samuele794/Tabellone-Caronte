@@ -78,6 +78,11 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
             runtimeOnly(libs.maplibre.compose.runtime.opengl.android)
+            // Sleep Mode: stesso codice su telefono e watch.
+            implementation(libs.androidx.core)
+            implementation(libs.play.services.location)
+            implementation(libs.play.services.wearable)
+            implementation(libs.kotlinx.coroutines.play.services)
         }
         wasmJsMain.dependencies {
             implementation(libs.ktor.client.js)

@@ -16,3 +16,7 @@ actual fun StationMap(
     focus: MapFocus?,
     modifier: Modifier,
 ) = StationMapContent(stations, selected, camera, onCameraChange, onStationClick, focus, modifier)
+
+@Composable
+actual fun SleepRadiusMap(center: LatLng, radiusKm: Int, modifier: Modifier) =
+    SleepRadiusMapContent(center, radiusKm, modifier)

@@ -4,12 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -67,10 +70,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.navigation3.runtime.NavKey
 import com.takaotech.departureboard.BackgroundSound
 import com.takaotech.departureboard.BoardStyle
 import com.takaotech.departureboard.FlapClatter
+import com.takaotech.departureboard.SleepRadiusMap
 import com.takaotech.departureboard.cache.StationSource
 import com.takaotech.departureboard.live.LiveBoardState.Companion.BACKGROUND_VOLUME_OPTIONS
 import com.takaotech.departureboard.resources.Res
@@ -78,6 +83,10 @@ import com.takaotech.departureboard.resources.board_arrivals
 import com.takaotech.departureboard.resources.board_departures
 import com.takaotech.departureboard.rfi.BoardMode
 import com.takaotech.departureboard.rfi.Station
+import com.takaotech.departureboard.sleep.SleepItinerary
+import com.takaotech.departureboard.sleep.SleepLocationSource
+import com.takaotech.departureboard.sleep.SleepPermissions
+import com.takaotech.departureboard.sleep.SleepSettings
 import com.takaotech.departureboard.watch.WatchSelection
 import com.takaotech.departureboard.watch.WatchedTrain
 import kotlinx.coroutines.CancellationException
@@ -120,6 +129,17 @@ sealed interface SettingsPage : NavKey {
     data object Refresh : SettingsPage {
         override val title get() = "Aggiornamento"
     }
+
+    @Serializable
+    data object Sleep : SettingsPage {
+        override val title get() = "Sleep Mode"
+    }
+
+    /** Il raggio di una stazione del viaggio: della voce [trainKey], o della finale se null. */
+    @Serializable
+    data class SleepRadius(val trainKey: String?) : SettingsPage {
+        override val title get() = "Raggio della sveglia"
+    }
 }
 
 /**
@@ -150,7 +170,8 @@ internal fun SettingsScreen(
     ) { padding ->
         // Ogni pagina ha il suo scorrimento: si apre dall'inizio, non dove era la precedente.
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
+            // La tastiera accorcia la pagina: il campo in cui si scrive scorre sopra di lei.
+            Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Sugli schermi larghi (il tabellone sta di solito in orizzontale) una colonna stretta.
@@ -165,6 +186,8 @@ internal fun SettingsScreen(
                     SettingsPage.Appearance -> AppearanceSettings(state, knowsCharging)
                     SettingsPage.Watch -> WatchSettings(state)
                     SettingsPage.Refresh -> RefreshSettings(state)
+                    SettingsPage.Sleep -> SleepModeSettings(state, onOpen)
+                    is SettingsPage.SleepRadius -> SleepRadiusSettings(state, page.trainKey)
                 }
             }
         }
@@ -188,6 +211,9 @@ private fun MainSettings(state: LiveBoardState, onOpen: (SettingsPage) -> Unit) 
             MenuRow(SettingsPage.Watch.title, watchSummary(state)) {
                 onOpen(SettingsPage.Watch)
             }
+        }
+        if (state.sleepControl != null) {
+            MenuRow(SettingsPage.Sleep.title, sleepSummary(state)) { onOpen(SettingsPage.Sleep) }
         }
         MenuRow(SettingsPage.Refresh.title, refreshSummary(state)) {
             onOpen(SettingsPage.Refresh)
@@ -409,6 +435,7 @@ private fun WatchSettings(state: LiveBoardState) {
                 "il precedente sparisce dal tabellone. Gli stessi treni si seguono ogni giorno.",
         style = MaterialTheme.typography.bodySmall,
     )
+    if (SleepItinerary.needsDepartureWarning(state.watchTrains)) DepartureWarningCard()
     if (state.watchTrains.isEmpty()) {
         Text(
             "Nessun treno",
@@ -480,6 +507,305 @@ private fun watchSummary(state: LiveBoardState): String = when (state.watchTrain
     0 -> "Nessun treno"
     1 -> state.watchTrains.single().label
     else -> "${state.watchTrains.size} treni"
+}
+
+private fun sleepSummary(state: LiveBoardState): String {
+    val final = state.sleepSettings.finalStop
+    return if (state.sleepSettings.active && final != null) "Attiva, fino a ${final.station.name}" else "Spenta"
+}
+
+/** Avviso per chi ha più stazioni in elenco: la lista è un itinerario, e la prima non suona. */
+@Composable
+private fun DepartureWarningCard() {
+    Surface(
+        color = Color(0xFFFFD54F),
+        contentColor = Color(0xFF212121),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            "La prima stazione dell'elenco deve essere quella di partenza del viaggio: lì la " +
+                    "sveglia non suona, suona solo sulle successive. L'elenco segue l'ordine degli orari.",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(12.dp),
+        )
+    }
+}
+
+@Composable
+private fun SleepModeSettings(state: LiveBoardState, onOpen: (SettingsPage) -> Unit) {
+    val control = state.sleepControl ?: return
+    val settings = state.sleepSettings
+    val trains = state.watchTrains
+    val permissions by control.permissions.collectAsState()
+    val scope = rememberCoroutineScope()
+    var pickFinal by rememberSaveable { mutableStateOf(false) }
+
+    /** Si stava accendendo Sleep Mode, e manca solo la stazione finale. */
+    var enableAfterPick by rememberSaveable { mutableStateOf(false) }
+    var issues by remember { mutableStateOf<List<String>>(emptyList()) }
+    LifecycleResumeEffect(control) {
+        control.refreshPermissions()
+        onPauseOrDispose {}
+    }
+
+    fun enable() {
+        scope.launch {
+            issues = state.enableSleep()
+            if (issues.isEmpty()) control.requestPermissions()
+        }
+    }
+
+    Text(
+        "Ti sveglia con la vibrazione quando entri nel raggio delle stazioni del viaggio, per non " +
+                "saltare la fermata se ti addormenti. Funziona anche senza smartwatch.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    SwitchRow(
+        "Sleep Mode",
+        checked = settings.enabled,
+        hint = "Serve la stazione finale del viaggio",
+    ) { on ->
+        when {
+            !on -> {
+                issues = emptyList()
+                state.disableSleep()
+            }
+
+            settings.finalStop == null -> {
+                enableAfterPick = true
+                pickFinal = true
+            }
+
+            else -> enable()
+        }
+    }
+    // Anche già accesa: l'utente può aver tolto dei treni.
+    val problems = if (settings.enabled) SleepItinerary.issues(trains, settings) else issues
+    problems.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+
+    SectionTitle("Stazione finale")
+    val final = settings.finalStop
+    if (final == null) {
+        Text("Non impostata", style = MaterialTheme.typography.bodyLarge)
+    } else {
+        SleepStationRow(
+            name = final.station.name,
+            detail = "Raggio ${settings.radiusKm(final.radiusKm)} km",
+            onClick = { onOpen(SettingsPage.SleepRadius(null)) },
+        )
+    }
+    OutlinedButton(onClick = { pickFinal = true }) {
+        Text(if (final == null) "Scegli la stazione finale" else "Cambia la stazione finale")
+    }
+
+    SectionTitle("Itinerario")
+    if (SleepItinerary.needsDepartureWarning(trains)) DepartureWarningCard()
+    if (trains.isEmpty()) {
+        Text(
+            "Nessun treno",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    trains.forEachIndexed { index, train ->
+        val time = train.time ?: "orario quando comparirà in tabellone: fino ad allora la sveglia non parte"
+        if (index == 0) {
+            SleepStationRow(train.station.name, "Partenza: qui la sveglia non suona · $time", onClick = null)
+        } else {
+            SleepStationRow(
+                train.station.name,
+                "Raggio ${settings.radiusKm(train.wakeRadiusKm)} km · $time",
+                onClick = { onOpen(SettingsPage.SleepRadius(train.key)) },
+            )
+        }
+    }
+    OutlinedButton(onClick = { onOpen(SettingsPage.Watch) }) { Text("Modifica i treni") }
+
+    SectionTitle("Raggio predefinito")
+    SleepRadiusField(settings.defaultRadiusKm, onChange = state::setSleepDefaultRadius)
+
+    SectionTitle("Chi legge la posizione")
+    val sources = SleepLocationSource.entries
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        sources.forEachIndexed { index, source ->
+            SegmentedButton(
+                selected = settings.locationSource == source,
+                onClick = { state.setSleepLocationSource(source) },
+                shape = SegmentedButtonDefaults.itemShape(index, sources.size),
+            ) {
+                Text(
+                    when (source) {
+                        SleepLocationSource.Phone -> "Telefono"
+                        SleepLocationSource.Watch -> "Smartwatch"
+                    },
+                )
+            }
+        }
+    }
+    if (settings.locationSource == SleepLocationSource.Watch) {
+        Text(
+            "Se lo smartwatch si scarica o non è raggiungibile, il telefono prende il suo posto " +
+                    "fino alla fine del tratto. Anche il telefono deve avere i permessi qui sotto.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+
+    SectionTitle("Permessi")
+    SleepPermissionRows(permissions)
+    if (permissions != SleepPermissions(true, true, true, true, true)) {
+        OutlinedButton(onClick = control::requestPermissions) { Text("Concedi i permessi") }
+    }
+
+    if (pickFinal) {
+        StationDialog(
+            state,
+            currentSource = final?.source ?: state.source,
+            currentStation = final?.station ?: state.station,
+            onSelect = { source, station ->
+                if (station.position == null) {
+                    issues = listOf("Posizione di ${station.name} non disponibile: scegli un'altra stazione")
+                    enableAfterPick = false
+                    pickFinal = false
+                } else {
+                    issues = emptyList()
+                    state.setSleepFinal(source, station)
+                    pickFinal = false
+                    if (enableAfterPick) {
+                        enableAfterPick = false
+                        enable()
+                    }
+                }
+            },
+            onDismiss = {
+                // Senza stazione finale Sleep Mode resta spenta.
+                enableAfterPick = false
+                pickFinal = false
+            },
+        )
+    }
+}
+
+/** Una stazione del viaggio; se [onClick] c'è, se ne può cambiare il raggio. */
+@Composable
+private fun SleepStationRow(name: String, detail: String, onClick: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 8.dp, horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (onClick != null) Icon(ChevronRight, contentDescription = null)
+    }
+}
+
+@Composable
+private fun SleepPermissionRows(permissions: SleepPermissions) {
+    @Composable
+    fun Line(granted: Boolean, name: String, missing: String) {
+        Text(
+            if (granted) "✓ $name" else "✗ $name: $missing",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (granted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Line(permissions.location, "Posizione", "senza, la sveglia non può funzionare")
+        Line(permissions.notifications, "Notifiche", "senza, la sveglia non può funzionare")
+        Line(permissions.backgroundLocation, "Posizione sempre attiva", "per partire dovrai toccare una notifica")
+        Line(permissions.exactAlarms, "Sveglie e promemoria", "può partire con qualche minuto di ritardo")
+        Line(permissions.fullScreen, "Schermo intero", "la sveglia sarà una notifica in evidenza")
+    }
+}
+
+/**
+ * Campo del raggio: accetta solo cifre e salva appena il numero è tra 5 e 50 km, senza aspettare che
+ * si chiuda la tastiera. Fuori da lì segnala l'errore e resta valido l'ultimo raggio salvato.
+ */
+@Composable
+private fun SleepRadiusField(savedKm: Int, onChange: (Int) -> Unit) {
+    var text by remember(savedKm) { mutableStateOf(savedKm.toString()) }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { input ->
+            text = SleepSettings.radiusDigits(input)
+            SleepSettings.parseRadiusKm(text)?.let { if (it != savedKm) onChange(it) }
+        },
+        label = { Text("Raggio in km") },
+        isError = SleepSettings.parseRadiusKm(text) == null,
+        supportingText = {
+            Text("Da ${SleepSettings.MIN_RADIUS_KM} a ${SleepSettings.MAX_RADIUS_KM} km")
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+            imeAction = ImeAction.Done,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** La mappa ferma con la stazione al centro e il cerchio del raggio, e il campo per cambiarlo. */
+@Composable
+private fun SleepRadiusSettings(state: LiveBoardState, trainKey: String?) {
+    val settings = state.sleepSettings
+    val trains = state.watchTrains
+    val train = trainKey?.let { key -> trains.firstOrNull { it.key == key } }
+    val station = if (trainKey == null) settings.finalStop?.station else train?.station
+    val chosen = if (trainKey == null) settings.finalStop?.radiusKm else train?.wakeRadiusKm
+    val center = station?.position
+    if (station == null || center == null) {
+        Text("Posizione della stazione non disponibile")
+        return
+    }
+    val saved = settings.radiusKm(chosen)
+    val limit = SleepItinerary.halfDistanceKm(trains, trainKey, settings.finalStop?.station)
+
+    val controls: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(station.name, style = MaterialTheme.typography.titleMedium)
+            SleepRadiusField(saved, onChange = { state.setSleepRadius(trainKey, it) })
+            Text(
+                if (chosen == null) "È il raggio predefinito" else "Raggio scelto per questa stazione",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (chosen != null) {
+                TextButton(onClick = { state.setSleepRadius(trainKey, null) }) {
+                    Text("Usa il predefinito (${settings.defaultRadiusKm} km)")
+                }
+            }
+            if (limit != null && saved > limit) {
+                Text(
+                    "La partenza è vicina: il raggio usato sarà ${limit.roundToInt()} km, metà della " +
+                            "distanza, per non partire già dentro l'area.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+    // Il tabellone sta di solito in orizzontale: mappa e controlli affiancati, se c'è spazio.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 520.dp) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                SleepRadiusMap(center, saved, Modifier.weight(1f).height(280.dp).clip(MaterialTheme.shapes.medium))
+                Box(Modifier.weight(1f)) { controls() }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                SleepRadiusMap(center, saved, Modifier.fillMaxWidth().height(280.dp).clip(MaterialTheme.shapes.medium))
+                controls()
+            }
+        }
+    }
 }
 
 @Composable

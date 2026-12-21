@@ -59,6 +59,11 @@ import com.takaotech.departureboard.rfi.RfiMapper
 import com.takaotech.departureboard.rfi.Station
 import com.takaotech.departureboard.viaggiatreno.StationPositions
 import com.takaotech.departureboard.viaggiatreno.ViaggiaTrenoClient
+import com.takaotech.departureboard.sleep.SleepControl
+import com.takaotech.departureboard.sleep.SleepItinerary
+import com.takaotech.departureboard.sleep.SleepLocationSource
+import com.takaotech.departureboard.sleep.SleepSettings
+import com.takaotech.departureboard.sleep.SleepStop
 import com.takaotech.departureboard.watch.WatchPlan
 import com.takaotech.departureboard.watch.WatchSelection
 import com.takaotech.departureboard.watch.WatchSync
@@ -114,6 +119,8 @@ class LiveBoardState(
     val watchSync: WatchSync? = null,
     /** Posizioni delle stazioni; null = la piattaforma non mostra la mappa. */
     private val viaggiaTreno: ViaggiaTrenoClient? = null,
+    /** Sleep Mode; null = la piattaforma non ne ha. */
+    val sleepControl: SleepControl? = null,
 ) {
     /** Gli annunci del tabellone, se la piattaforma li ha: tacciono se spenti o silenziati. */
     private val voice = announcer?.let { announcer ->
@@ -276,6 +283,7 @@ class LiveBoardState(
     private var introState by mutableStateOf(true)
     private var dashboardState by mutableStateOf(false)
     private var watchTrainsState by mutableStateOf<List<WatchSelection>>(emptyList())
+    private var sleepSettingsState by mutableStateOf(SleepSettings())
 
     init {
         backgroundSound?.volume = DEFAULT_BACKGROUND_VOLUME / 100f
@@ -294,7 +302,7 @@ class LiveBoardState(
     private enum class Setting {
         Selection, AutoScroll, Announce, Refresh, ListRefresh, EcoMode, ScreenOnOnlyWhenCharging, OledPalette,
         BoardStyle, FlapSound, FlapVolume, FlapPagePause, AnnounceBlink, AnnounceVolume,
-        Background, BackgroundVolume, Intro, Dashboard, Watch,
+        Background, BackgroundVolume, Intro, Dashboard, Watch, Sleep,
     }
 
     /** Intervalli di aggiornamento scelti, per fornitore; chi manca usa [DEFAULT_REFRESH]. */
@@ -517,7 +525,83 @@ class LiveBoardState(
             watchTrainsState = value
             watchSync?.trainsChanged(value)
             changed(Setting.Watch)
+            sleepControl?.configChanged(value, sleepSettingsState)
         }
+
+    /** Impostazioni di Sleep Mode. Ogni cambio riprogramma la sveglia e arriva al watch. */
+    var sleepSettings: SleepSettings
+        get() = sleepSettingsState
+        private set(value) {
+            sleepSettingsState = value
+            changed(Setting.Sleep)
+            sleepControl?.configChanged(watchTrainsState, value)
+        }
+
+    /** Spegne Sleep Mode; la stazione finale resta per la prossima volta. */
+    fun disableSleep() {
+        sleepSettings = sleepSettings.copy(enabled = false)
+    }
+
+    /**
+     * Prova ad accendere Sleep Mode: serve la stazione finale, e le posizioni delle stazioni, che
+     * le scelte salvate prima delle posizioni non hanno e che si recuperano dagli elenchi.
+     * Restituisce quello che lo impedisce, vuoto se si è accesa.
+     */
+    suspend fun enableSleep(): List<String> {
+        locateSleepStations()
+        val issues = SleepItinerary.issues(watchTrains, sleepSettings)
+        if (issues.isEmpty()) sleepSettings = sleepSettings.copy(enabled = true)
+        return issues
+    }
+
+    /** La stazione finale del viaggio. Il raggio già scelto resta. */
+    fun setSleepFinal(source: StationSource, station: Station) {
+        val radius = sleepSettings.finalStop?.radiusKm
+        sleepSettings = sleepSettings.copy(finalStop = SleepStop(source, station, radius))
+    }
+
+    fun setSleepDefaultRadius(radiusKm: Int) {
+        sleepSettings = sleepSettings.copy(defaultRadiusKm = SleepSettings.clampRadius(radiusKm))
+    }
+
+    fun setSleepLocationSource(source: SleepLocationSource) {
+        sleepSettings = sleepSettings.copy(locationSource = source)
+    }
+
+    /**
+     * Il raggio di una stazione del viaggio: della voce [trainKey], o della stazione finale se
+     * null. Con [radiusKm] null si torna a quello predefinito.
+     */
+    fun setSleepRadius(trainKey: String?, radiusKm: Int?) {
+        val radius = radiusKm?.let(SleepSettings::clampRadius)
+        if (trainKey == null) {
+            sleepSettings = sleepSettings.copy(
+                finalStop = sleepSettings.finalStop?.copy(radiusKm = radius),
+            )
+        } else {
+            watchTrains = watchTrains.map {
+                if (it.key == trainKey) it.copy(wakeRadiusKm = radius) else it
+            }
+        }
+    }
+
+    /** Completa le posizioni mancanti di treni e stazione finale, dagli elenchi delle stazioni. */
+    private suspend fun locateSleepStations() {
+        val wanted = (watchTrains.map { it.source to it.station } +
+                listOfNotNull(sleepSettings.finalStop?.let { it.source to it.station }))
+            .filter { (_, station) -> station.position == null }
+        wanted.map { (source, _) -> source }.distinct().forEach { source ->
+            if (stations(source).isEmpty()) loadStations(source)
+        }
+        fun located(source: StationSource, station: Station): Station = station.position?.let { station }
+            ?: stations(source).firstOrNull { it.id == station.id } ?: station
+        val trains = watchTrains.map { it.copy(station = located(it.source, it.station)) }
+        if (trains != watchTrains) watchTrains = trains
+        sleepSettings.finalStop?.let { stop ->
+            val station = located(stop.source, stop.station)
+            if (station != stop.station) sleepSettings = sleepSettings.copy(finalStop = stop.copy(station = station))
+        }
+    }
 
     /**
      * Segue anche [train], al suo posto nell'ordine. Riscrivendo il numero di un treno già trovato
@@ -683,6 +767,11 @@ class LiveBoardState(
         }
         // Il watch può aver perso i treni (app reinstallata): glieli si rimanda.
         watchSync?.trainsChanged(watchTrainsState)
+        if (Setting.Sleep !in changedBeforeRestore) {
+            sleepSettingsState = saved.sleep.takeIf { it.finalStop?.source?.let(sources::containsKey) != false }
+                ?: saved.sleep.copy(enabled = false, finalStop = null)
+        }
+        sleepControl?.configChanged(watchTrainsState, sleepSettingsState)
         if (Setting.AnnounceBlink !in changedBeforeRestore) {
             announceBlinkState =
                 saved.announceBlinkSeconds.seconds.nearestOf(ANNOUNCE_BLINK_OPTIONS)
@@ -728,6 +817,7 @@ class LiveBoardState(
                 intro = intro,
                 dashboard = dashboard,
                 watchTrains = watchTrains,
+                sleep = sleepSettings,
             )
         )
     }
@@ -982,6 +1072,8 @@ private val RouteSaving = SavedStateConfiguration {
             subclass(SettingsPage.Appearance::class, SettingsPage.Appearance.serializer())
             subclass(SettingsPage.Watch::class, SettingsPage.Watch.serializer())
             subclass(SettingsPage.Refresh::class, SettingsPage.Refresh.serializer())
+            subclass(SettingsPage.Sleep::class, SettingsPage.Sleep.serializer())
+            subclass(SettingsPage.SleepRadius::class, SettingsPage.SleepRadius.serializer())
         }
     }
 }

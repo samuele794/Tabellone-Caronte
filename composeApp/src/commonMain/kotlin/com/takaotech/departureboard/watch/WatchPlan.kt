@@ -34,6 +34,9 @@ object WatchPlan {
 
     val GONE_AFTER = 20.minutes
 
+    /** Inizio della fascia attiva di un treno, prima della partenza. */
+    val WINDOW_BEFORE = 90.minutes
+
     /** Giornata dei treni di [at]: quella del calendario, ma dalle [DAY_START]. */
     fun serviceDay(at: Instant): LocalDate =
         (at - DAY_START.hour.hours).toLocalDateTime(ZONE).date

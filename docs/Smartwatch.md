@@ -3,6 +3,9 @@
 Il watch non mostra il tabellone intero: mostra **un solo treno alla volta**, tra quelli che
 l'utente segue, con la grafica dei monitor di binario RFI
 
+Sullo stesso elenco di treni si appoggia anche la sveglia in avvicinamento alle stazioni, che non
+richiede lo smartwatch: vedi [Sleep Mode](SleepMode.md).
+
 ## 1. Scelta dei treni (telefono)
 
 - Si scelgono sul telefono, in Impostazioni → **Smartwatch**: la pagina elenca i treni seguiti

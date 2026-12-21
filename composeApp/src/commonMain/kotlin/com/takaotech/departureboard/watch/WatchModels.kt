@@ -27,6 +27,11 @@ data class WatchSelection(
      * ancora comparso, e nelle selezioni salvate prima che ci fosse.
      */
     val time: String? = null,
+    /**
+     * Sleep Mode: raggio in km attorno alla stazione di questa voce, per chi ci arriva con il treno
+     * prima. null = quello predefinito; non conta sulla prima voce, che è la partenza.
+     */
+    val wakeRadiusKm: Int? = null,
 ) {
     /** Chiave del treno, uguale per [sameTrain]. */
     val key: String get() = "${source.name}/${station.id}/$trainNumber"
@@ -40,14 +45,18 @@ data class WatchSelection(
 
     /** Con etichetta e orario di [train], visto in tabellone, se ancora mancavano. */
     fun completedWith(train: WatchedTrain): WatchSelection =
-        if (awaitingDetails) of(source, station, train) else this
+        if (awaitingDetails) of(source, station, train).copy(wakeRadiusKm = wakeRadiusKm) else this
 
     /**
      * Questa selezione, oppure [known] se è lo stesso treno già trovato in tabellone mentre questa
      * aspetta ancora: etichetta e orario veri non tornano indietro.
      */
     fun orDetailsOf(known: WatchSelection?): WatchSelection =
-        if (awaitingDetails && known != null && !known.awaitingDetails && sameTrain(known)) known else this
+        if (awaitingDetails && known != null && !known.awaitingDetails && sameTrain(known)) {
+            known.copy(wakeRadiusKm = wakeRadiusKm ?: known.wakeRadiusKm)
+        } else {
+            this
+        }
 
     companion object {
         fun of(source: StationSource, station: Station, train: WatchedTrain) = WatchSelection(

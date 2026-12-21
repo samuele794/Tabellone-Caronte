@@ -9,6 +9,7 @@ import com.takaotech.departureboard.cache.StationSource
 import com.takaotech.departureboard.debuglog.DebugLog
 import com.takaotech.departureboard.live.SettingsStore
 import com.takaotech.departureboard.rfi.Station
+import com.takaotech.departureboard.sleep.SleepSettings
 import com.takaotech.departureboard.watch.TrainTracker
 import com.takaotech.departureboard.watch.WatchPaths
 import com.takaotech.departureboard.watch.WatchPlan
@@ -41,6 +42,8 @@ class PhoneWatchSync(
     context: Context,
     private val tracker: TrainTracker,
     private val settingsStore: SettingsStore,
+    /** I treni hanno preso etichetta e orario: Sleep Mode deve saperlo anche ad app chiusa. */
+    private val onTrainsCompleted: (List<WatchSelection>, SleepSettings) -> Unit,
 ) : WatchSync {
 
     private val dataClient = Wearable.getDataClient(context)
@@ -131,6 +134,20 @@ class PhoneWatchSync(
         settingsStore.update {
             if (it.followedTrains == chosen) it.copy(watch = null, watchTrains = found) else it
         }
+        onTrainsCompleted(found, settingsStore.load().sleep)
+    }
+
+    /**
+     * Cerca sui monitor i treni scelti solo per numero, senza nessuna richiesta del watch: senza
+     * orario Sleep Mode non sa quando partire, e senza watch nessun altro li cercherebbe. Non pubblica
+     * lo stato: al watch, che ha il suo, andrebbero solo i dati dei treni.
+     */
+    suspend fun completeAwaiting() {
+        val trains = settingsStore.load().followedTrains
+        if (trains.none { it.awaitingDetails }) return
+        val snapshot = tracking.withLock { tracker.track(trains, WatchSnapshot()) }
+        val completed = WatchPlan.withDetails(trains, snapshot.plan)
+        if (completed != trains) trainsSeen(trains, completed)
     }
 
     /** Pubblica [json] come DataItem urgente su [path]: il watch lo riceve subito, non a lotti. */

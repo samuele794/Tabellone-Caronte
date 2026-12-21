@@ -1,6 +1,7 @@
 package com.takaotech.departureboard.android
 
 import android.app.Application
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.takaotech.departureboard.BackgroundSound
@@ -41,6 +42,8 @@ class BoardViewModel(app: Application) : AndroidViewModel(app) {
         backgroundSound = backgroundSound,
         watchSync = services.watchSync,
         viaggiaTreno = services.viaggiaTreno,
+        // Da Android 8: canali delle notifiche, servizi in foreground e vibrazioni ripetute.
+        sleepControl = services.sleepControl.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.O },
     )
 
     /** Cache, impostazioni e fornitori restano aperti: sono del processo ([AppServices]). */

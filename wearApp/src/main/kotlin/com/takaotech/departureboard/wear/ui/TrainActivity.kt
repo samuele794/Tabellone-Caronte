@@ -25,7 +25,12 @@ import androidx.wear.ambient.AmbientLifecycleObserver
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.remote.interactions.RemoteActivityHelper
+import androidx.lifecycle.lifecycleScope
 import com.takaotech.departureboard.debuglog.DebugLog
+import com.takaotech.departureboard.sleep.SleepLocationSource
+import com.takaotech.departureboard.sleep.SleepPermissionStep
+import com.takaotech.departureboard.sleep.SleepPermissionsReader
+import com.takaotech.departureboard.sleep.sleepRuntime
 import com.takaotech.departureboard.watch.WatchSnapshot
 import com.takaotech.departureboard.wear.data.RefreshPolicy
 import com.takaotech.departureboard.wear.data.RefreshTrigger
@@ -35,6 +40,8 @@ import com.takaotech.departureboard.wear.wearApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -68,9 +75,30 @@ class TrainActivity : ComponentActivity() {
             if (granted) wearApp.scope.launch { OngoingTrain.update(applicationContext) }
         }
 
+    /** Sleep Mode, se la posizione la legge il watch: dopo ogni risposta si chiede il prossimo. */
+    private val sleepPermissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+            sleepRuntime.engine.refresh()
+            // Se l'utente rifiuta non si insiste: da qui si riparte alla prossima apertura.
+            if (results.values.all { it }) askSleepPermissions()
+        }
+
+    /** Chiede i permessi di Sleep Mode; le pagine di sistema si aprono dal telefono, se servono. */
+    private fun askSleepPermissions() {
+        (SleepPermissionsReader.nextStep(this) as? SleepPermissionStep.Ask)
+            ?.let { sleepPermissions.launch(it.permissions.toTypedArray()) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lifecycle.addObserver(ambientObserver)
+        lifecycleScope.launch {
+            val runtime = sleepRuntime
+            runtime.peer.loadConfig()?.let(runtime.engine::configReceived)
+            runtime.store.state.map {
+                it.config.settings.active && it.config.settings.locationSource == SleepLocationSource.Watch
+            }.distinctUntilChanged().collect { reads -> if (reads) askSleepPermissions() }
+        }
         val refresher = wearApp.refresher
         setContent {
             val snapshot by refresher.store.snapshot.collectAsState(WatchSnapshot())

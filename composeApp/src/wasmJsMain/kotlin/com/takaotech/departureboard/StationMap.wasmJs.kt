@@ -7,6 +7,10 @@ import com.takaotech.departureboard.rfi.LatLng
 /** MapLibre Compose non ha un target wasmJs. */
 actual val StationMapSupported: Boolean = false
 
+/** Sleep Mode c'è solo su Android. */
+@Composable
+actual fun SleepRadiusMap(center: LatLng, radiusKm: Int, modifier: Modifier) = Unit
+
 @Composable
 actual fun StationMap(
     stations: List<MapStation>,

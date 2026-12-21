@@ -102,17 +102,20 @@ fun IntroHost(
         try {
             if (!session.running) {
                 snapshotFlow { state.restored }.first { it }
-                if (!state.intro) return@LaunchedEffect
+                // Si esce come con l'intro spenta: il tabellone compare a impostazioni ripristinate.
+                if (!state.intro || session.skipRequested) return@LaunchedEffect
                 // Prima che parta: il copione non deve cambiare a metà.
                 if (!session.decoyChosen) {
                     session.decoy = withTimeoutOrNull(DECOY_TIMEOUT) { randomDecoy(state) }
                     session.decoyChosen = true
                 }
                 snapshotFlow { currentReady }.first { it }
+                if (session.skipRequested) return@LaunchedEffect
                 state.introPlaying = true
                 val audioStarted =
                     session.startAudio { onStart -> playIntroAudio(player, state, onStart) }
                 withTimeoutOrNull(AUDIO_START_TIMEOUT) { audioStarted.await() }
+                if (session.skipRequested) return@LaunchedEffect
                 session.running = true
             }
             coroutineScope {

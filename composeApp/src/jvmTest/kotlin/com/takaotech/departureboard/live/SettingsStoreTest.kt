@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import com.takaotech.departureboard.sleep.SleepSettings
+import com.takaotech.departureboard.sleep.SleepStop
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -753,6 +755,35 @@ class SettingsStoreTest {
             assertEquals(listOf(vignola), state.watchTrains)
             // Al ripristino i treni si rimandano al watch, che potrebbe averli persi.
             assertEquals(listOf(listOf(vignola)), watch.sent)
+        }
+    }
+
+    @Test
+    fun `il raggio scelto per una stazione del viaggio sopravvive alla riapertura`() = runBlocking {
+        SettingsStore(path).use { store ->
+            val state = LiveBoardState(sources, settingsStore = store, watchSync = FakeWatchSync())
+            state.restoreSettings()
+            state.followOnWatch(vignola)
+            state.setSleepFinal(StationSource.Rfi, milano)
+            state.setSleepRadius(vignola.key, 30)
+            state.setSleepRadius(null, 12)
+            store.awaitSaved(
+                BoardSettings(
+                    Selection(StationSource.Rfi, milano),
+                    watchTrains = listOf(vignola.copy(wakeRadiusKm = 30)),
+                    sleep = SleepSettings(finalStop = SleepStop(StationSource.Rfi, milano, 12)),
+                )
+            )
+        }
+
+        SettingsStore(path).use { store ->
+            val state = LiveBoardState(sources, settingsStore = store, watchSync = FakeWatchSync())
+            state.restoreSettings()
+            assertEquals(30, state.watchTrains.single().wakeRadiusKm)
+            assertEquals(12, state.sleepSettings.finalStop?.radiusKm)
+            // Tornare al predefinito toglie la scelta.
+            state.setSleepRadius(vignola.key, null)
+            assertNull(state.watchTrains.single().wakeRadiusKm)
         }
     }
 

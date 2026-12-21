@@ -1,5 +1,6 @@
 package com.takaotech.departureboard.wear.data
 
+import com.takaotech.departureboard.watch.WatchPlan
 import com.takaotech.departureboard.watch.WatchSnapshot
 import com.takaotech.departureboard.watch.WatchStatus
 import java.time.Instant
@@ -24,7 +25,7 @@ object RefreshPolicy {
     /** Gli orari del monitor sono quelli italiani, qualunque sia il fuso del watch. */
     val ZONE: ZoneId = ZoneId.of("Europe/Rome")
 
-    val WINDOW_BEFORE = 90.minutes
+    val WINDOW_BEFORE = WatchPlan.WINDOW_BEFORE
     val WINDOW_AFTER = 20.minutes
 
     /** Da qui alla partenza il treno è "vicino": binario e ritardo cambiano più spesso. */

@@ -438,6 +438,15 @@ Diagnosi: `adb logcat -s AndroidTts Annunci libc`.
 | `PlaceNames.kt`                  | Abbreviazioni delle località sciolte con l'elenco delle stazioni RFI               |
 | `Announcer.kt`                   | Coda: jingle e poi voce, un annuncio alla volta; `clear()` al cambio stazione      |
 
+## Sleep Mode
+
+Sveglia a vibrazione quando ci si avvicina a una stazione del viaggio, per non saltare la fermata:
+telefono e watch vibrano e mostrano una schermata per spegnerla. Si attiva in Impostazioni → **Sleep
+Mode** (Android 8 o successivo; lo smartwatch non è necessario), richiede la **stazione finale** e usa
+come itinerario i treni seguiti: la prima stazione è la partenza e lì non suona. Durante il viaggio una
+notifica pinnata mostra quanto manca, con il punto in cui scatta la sveglia su Android 16. Regole,
+permessi e limiti sono in [docs/SleepMode.md](docs/SleepMode.md).
+
 ## Smartwatch (Wear OS)
 
 Sul watch non c'è il tabellone intero ma **un solo treno alla volta**, con la disposizione del
@@ -600,6 +609,8 @@ Applicazione:
 | `androidApp/src/main`       | `android/MainActivity.kt`      | Activity Android                                                                                                                  |
 | `androidApp/src/main`       | `android/DepartureBoardApp.kt` | Servizi del processo (cache, impostazioni, fornitori) condivisi da Activity e smartwatch                                          |
 | `androidApp/src/main`       | `android/watch/`               | `PhoneWatchSync` (DataItem verso il watch), `WatchListenerService` (risponde a `/watch/refresh`)                                  |
+| `composeApp/src/commonMain` | `sleep/`                       | Sleep Mode senza nulla di Android: itinerario, sessione, passaggio al telefono, geometria         |
+| `composeApp/src/androidMain` | `sleep/`                      | Motore di Sleep Mode condiviso da telefono e watch: servizio, posizione, notifiche, sveglia        |
 | `wearApp/src/main`          | `wear/`                        | App Wear OS: `data/WatchRefresher` (strategia ibrida), `net/WatchNetwork`, `ui/`, `tile/`, `complication/`                        |
 
 Nel package `watch`, in `composeApp/src/commonMain`, il codice comune a telefono e watch:

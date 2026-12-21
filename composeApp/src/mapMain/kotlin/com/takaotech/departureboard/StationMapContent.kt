@@ -77,7 +77,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * Stile OpenFreeMap Positron: tile vettoriali OpenStreetMap senza chiave, con colori tenui sotto
  * cui risaltano confini regionali e segnaposto.
  */
-private const val STYLE_URL = "https://tiles.openfreemap.org/styles/positron"
+internal const val STYLE_URL = "https://tiles.openfreemap.org/styles/positron"
 
 /** Sorgente vettoriale dello stile e suo layer dei confini amministrativi (schema OpenMapTiles). */
 private const val TILES_SOURCE = "openmaptiles"
@@ -114,8 +114,8 @@ private val FLY_TO_STATION = CameraAnimation.Fly { duration = 800.milliseconds }
 private val ITALY = CameraPosition(center = Position(longitude = 12.5, latitude = 42.0), zoom = 5.0)
 
 /** Segnaposto delle stazioni, tutti uguali: la stazione del tabellone non si distingue. */
-private val STATION_COLOR = Color(0xFF1565C0)
-private val ICON_SIZE = DpSize(24.dp, 24.dp)
+internal val STATION_COLOR = Color(0xFF1565C0)
+internal val ICON_SIZE = DpSize(24.dp, 24.dp)
 
 /** Proprietà GeoJSON con l'indice della stazione in `stations`: le coordinate tornano arrotondate. */
 private const val INDEX = "i"
@@ -322,7 +322,7 @@ private fun RegionBoundaries() {
     }
 }
 
-private fun LatLng.toPosition() = Position(longitude = lon, latitude = lat)
+internal fun LatLng.toPosition() = Position(longitude = lon, latitude = lat)
 
 private fun Position.toLatLng() = LatLng(lat = latitude, lon = longitude)
 
@@ -338,7 +338,7 @@ private fun List<MapStation>.toFeatures(): FeatureCollection<Point, JsonObject> 
  * Segnaposto a forma di stazione: un tondo di [color] bordato di bianco con il fabbricato
  * viaggiatori, tetto a capanna con l'orologio e la porta ad arco.
  */
-private fun stationIcon(color: Color): ImageVector =
+internal fun stationIcon(color: Color): ImageVector =
     ImageVector.Builder("Stazione", 24.dp, 24.dp, 24f, 24f).apply {
         path(fill = SolidColor(color), stroke = SolidColor(Color.White), strokeLineWidth = 1.5f) {
             moveTo(12f, 1f)

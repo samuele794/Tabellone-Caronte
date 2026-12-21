@@ -45,6 +45,10 @@ actual val StationMapSupported: Boolean =
  * dell'event loop di Tao), che MapLibre prenderebbe come thread principale: runtime della mappa e
  * accesso alla GPU passano dal dispatcher della composizione.
  */
+/** Sleep Mode c'è solo su Android. */
+@Composable
+actual fun SleepRadiusMap(center: LatLng, radiusKm: Int, modifier: Modifier) = Unit
+
 @Composable
 actual fun StationMap(
     stations: List<MapStation>,

@@ -50,3 +50,10 @@ expect fun StationMap(
     focus: MapFocus?,
     modifier: Modifier,
 )
+
+/**
+ * Mappa ferma per scegliere il raggio di Sleep Mode: [center] al centro, senza gesti, con lo zoom
+ * che fa entrare il cerchio di [radiusKm]. Sleep Mode c'è solo su Android: altrove non disegna nulla.
+ */
+@Composable
+expect fun SleepRadiusMap(center: LatLng, radiusKm: Int, modifier: Modifier)

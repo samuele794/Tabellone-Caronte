@@ -4,6 +4,8 @@ import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import com.takaotech.departureboard.android.services
 import com.takaotech.departureboard.debuglog.DebugLog
+import com.takaotech.departureboard.sleep.SleepPaths
+import com.takaotech.departureboard.sleep.sleepRuntime
 import com.takaotech.departureboard.watch.WatchPaths
 import com.takaotech.departureboard.watch.WatchRefreshRequest
 import kotlinx.coroutines.runBlocking
@@ -21,6 +23,10 @@ class WatchListenerService : WearableListenerService() {
      * sistema non chiude il servizio a metà.
      */
     override fun onMessageReceived(event: MessageEvent) {
+        if (event.path.startsWith(SleepPaths.PREFIX)) {
+            sleepRuntime.engine.onMessage(event.path, event.data.decodeToString())
+            return
+        }
         if (event.path != WatchPaths.REFRESH) return
         val services = services
         runBlocking {

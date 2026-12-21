@@ -94,6 +94,14 @@ class IntroSession(private val scope: CoroutineScope) {
         stopAudio()
         finished = true
     }
+
+    /**
+     * Salta l'intro da fuori, per chi apre l'app da una notifica e vuole subito il tabellone: se non
+     * è ancora partita non parte, se è in corso sfuma come con il tasto SKIP.
+     */
+    fun skip() {
+        skipRequested = true
+    }
 }
 
 /** Sessione legata alla composizione: dove la composizione non viene mai ricreata basta questa. */
